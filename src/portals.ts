@@ -363,26 +363,72 @@ export async function returnCameraToUnit(unitId: string): Promise<void> {
   });
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 /**
- * Teleports the unit from sourcePortal to destPortal, preserving relative
- * position offset inside the pad, and smoothly pans the camera to the exit.
+ * Teleports the unit from sourcePortal to destPortal, bypassing Dynamic Fog
+ * wall collisions by temporarily detaching any LIGHT attachments during the jump.
  */
 export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
   if (ctx.sourceMeta.locked || ctx.destMeta.locked) return;
 
-  const [srcBounds, destBounds] = await Promise.all([
+  const [srcBounds, destBounds, attachments] = await Promise.all([
     OBR.scene.items.getItemBounds([ctx.sourcePortal.id]),
     OBR.scene.items.getItemBounds([ctx.destPortal.id]),
+    OBR.scene.items.getItemAttachments([ctx.unit.id]),
   ]);
 
+  const dx = destBounds.center.x - srcBounds.center.x;
+  const dy = destBounds.center.y - srcBounds.center.y;
+  const lightSnapshots = attachments.filter(isLight).map((l) => ({
+    id: l.id,
+    visible: l.visible,
+    position: { x: l.position.x + dx, y: l.position.y + dy },
+  }));
+
+  // 1. Temporarily detach/hide LIGHTs so Dynamic Fog doesn't collide with walls on move
+  if (lightSnapshots.length > 0) {
+    await OBR.scene.items.updateItems(
+      lightSnapshots.map((l) => l.id),
+      (draft) => {
+        for (const item of draft) {
+          const snap = lightSnapshots.find((s) => s.id === item.id);
+          item.attachedTo = undefined;
+          item.visible = false;
+          if (snap) item.position = snap.position;
+        }
+      }
+    );
+    await delay(90);
+  }
+
+  // 2. Move the unit cleanly to the destination portal
   await OBR.scene.items.updateItems([ctx.unit.id], (draft) => {
     for (const item of draft) {
       item.position = {
-        x: item.position.x + (destBounds.center.x - srcBounds.center.x),
-        y: item.position.y + (destBounds.center.y - srcBounds.center.y),
+        x: item.position.x + dx,
+        y: item.position.y + dy,
       };
     }
   });
+
+  // 3. Re-attach LIGHTs at the destination so Dynamic Fog vision updates cleanly
+  if (lightSnapshots.length > 0) {
+    await delay(90);
+    await OBR.scene.items.updateItems(
+      lightSnapshots.map((l) => l.id),
+      (draft) => {
+        for (const item of draft) {
+          const snap = lightSnapshots.find((s) => s.id === item.id);
+          item.attachedTo = ctx.unit.id;
+          item.visible = snap ? snap.visible : true;
+          if (snap) item.position = snap.position;
+        }
+      }
+    );
+  }
 
   await clearDestinationPeek();
   await peekCameraToDestination(ctx);
