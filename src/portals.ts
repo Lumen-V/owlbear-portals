@@ -385,6 +385,10 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
     const dy = destBounds.center.y - srcBounds.center.y;
     const newUnitId = crypto.randomUUID();
 
+    const realAttachments = attachments.filter(
+      (att) => att.id !== ctx.unit.id && att.attachedTo === ctx.unit.id
+    );
+
     const clonedUnit: Item = {
       ...ctx.unit,
       id: newUnitId,
@@ -394,10 +398,10 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
       },
     };
 
-    const clonedAttachments: Item[] = attachments.map((att) => ({
+    const clonedAttachments: Item[] = realAttachments.map((att) => ({
       ...att,
       id: crypto.randomUUID(),
-      attachedTo: att.attachedTo === ctx.unit.id ? newUnitId : att.attachedTo,
+      attachedTo: newUnitId,
       position: {
         x: att.position.x + dx,
         y: att.position.y + dy,
