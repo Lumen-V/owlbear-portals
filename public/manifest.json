@@ -1,0 +1,14 @@
+{
+  "name": "Runic Portals",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "description": "Paired 1-to-1 teleporters with Dynamic Fog destination vision preview.",
+  "icon": "/icon.svg",
+  "action": {
+    "title": "Runic Portals",
+    "icon": "/icon.svg",
+    "popover": "/",
+    "height": 540,
+    "width": 360
+  }
+}

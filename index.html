@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Runic Portals — Owlbear Rodeo</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="header">
+        <div class="header-title">
+          <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <ellipse cx="12" cy="12" rx="8" ry="10" />
+            <ellipse cx="12" cy="12" rx="4" ry="6" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+          <span id="app-title">Рунные Порталы</span>
+        </div>
+        <button type="button" id="lang-btn" class="lang-btn">EN</button>
+      </header>
+
+      <div id="scene-warning" class="warning hidden"></div>
+
+      <section class="portal-card" id="active-portal-card">
+        <div class="card-title" id="standing-title">Активный портал</div>
+        <div id="not-on-portal" class="muted-msg"></div>
+
+        <div id="portal-active-body" class="hidden">
+          <div class="portal-route" id="portal-route"></div>
+          <div class="vision-info" id="vision-info"></div>
+          <div id="portal-sealed-msg" class="sealed-msg hidden"></div>
+
+          <div class="portal-actions">
+            <button type="button" id="teleport-btn" class="primary-btn">Войти в портал [E]</button>
+            <div class="peek-row">
+              <button type="button" id="peek-btn" class="secondary-btn">Взглянуть [V]</button>
+              <button type="button" id="return-btn" class="secondary-btn">К юниту [R]</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="gm-section" class="gm-section hidden">
+        <div class="card-title" id="gm-title">Мастерская порталов (1-к-1)</div>
+
+        <div class="forge-box">
+          <input type="text" id="portal-name-input" maxlength="40" />
+          <div class="grid-2">
+            <label class="num-label">
+              <span id="pad-size-label">Размер:</span>
+              <select id="pad-size-select">
+                <option value="1">1×1</option>
+                <option value="2">2×2</option>
+                <option value="3" selected>3×3</option>
+                <option value="4">4×4</option>
+              </select>
+            </label>
+            <label class="num-label">
+              <span id="vision-limit-label">Лимит:</span>
+              <input type="number" id="vision-limit-input" min="1" max="50" value="6" />
+              <span data-unit>кл.</span>
+            </label>
+          </div>
+          <button type="button" id="create-pair-btn" class="primary-btn">Создать пару (A ↔ B)</button>
+        </div>
+
+        <div class="pairs-header" id="pairs-header">Связанные пары (A ↔ B)</div>
+        <ul id="pairs-list" class="pairs-list"></ul>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
