@@ -363,53 +363,57 @@ export async function returnCameraToUnit(unitId: string): Promise<void> {
   });
 }
 
+let isTeleporting = false;
+
 /**
  * Teleports the unit from sourcePortal to destPortal by spawning an exact clone
  * (plus all its attachments such as Dynamic Fog lights) at the destination and
  * removing the old instance so Dynamic Fog never computes a wall-colliding path.
  */
 export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
-  if (ctx.sourceMeta.locked || ctx.destMeta.locked) return;
+  if (isTeleporting || ctx.sourceMeta.locked || ctx.destMeta.locked) return;
+  isTeleporting = true;
 
-  const [srcBounds, destBounds, attachments] = await Promise.all([
-    OBR.scene.items.getItemBounds([ctx.sourcePortal.id]),
-    OBR.scene.items.getItemBounds([ctx.destPortal.id]),
-    OBR.scene.items.getItemAttachments([ctx.unit.id]),
-  ]);
+  try {
+    const [srcBounds, destBounds, attachments] = await Promise.all([
+      OBR.scene.items.getItemBounds([ctx.sourcePortal.id]),
+      OBR.scene.items.getItemBounds([ctx.destPortal.id]),
+      OBR.scene.items.getItemAttachments([ctx.unit.id]),
+    ]);
 
-  const dx = destBounds.center.x - srcBounds.center.x;
-  const dy = destBounds.center.y - srcBounds.center.y;
-  const newUnitId = crypto.randomUUID();
+    const dx = destBounds.center.x - srcBounds.center.x;
+    const dy = destBounds.center.y - srcBounds.center.y;
+    const newUnitId = crypto.randomUUID();
 
-  const clonedUnit: Item = {
-    ...ctx.unit,
-    id: newUnitId,
-    position: {
-      x: ctx.unit.position.x + dx,
-      y: ctx.unit.position.y + dy,
-    },
-  };
+    const clonedUnit: Item = {
+      ...ctx.unit,
+      id: newUnitId,
+      position: {
+        x: ctx.unit.position.x + dx,
+        y: ctx.unit.position.y + dy,
+      },
+    };
 
-  const clonedAttachments: Item[] = attachments.map((att) => ({
-    ...att,
-    id: crypto.randomUUID(),
-    attachedTo: att.attachedTo === ctx.unit.id ? newUnitId : att.attachedTo,
-    position: {
-      x: att.position.x + dx,
-      y: att.position.y + dy,
-    },
-  }));
+    const clonedAttachments: Item[] = attachments.map((att) => ({
+      ...att,
+      id: crypto.randomUUID(),
+      attachedTo: att.attachedTo === ctx.unit.id ? newUnitId : att.attachedTo,
+      position: {
+        x: att.position.x + dx,
+        y: att.position.y + dy,
+      },
+    }));
 
-  await OBR.scene.items.addItems([clonedUnit, ...clonedAttachments]);
-  await OBR.scene.items.deleteItems([
-    ctx.unit.id,
-    ...attachments.map((a) => a.id),
-  ]);
-  await OBR.player.select([newUnitId]);
+    await OBR.scene.items.deleteItems([ctx.unit.id]);
+    await OBR.scene.items.addItems([clonedUnit, ...clonedAttachments]);
+    await OBR.player.select([newUnitId]);
 
-  await clearDestinationPeek();
-  await peekCameraToDestination({
-    ...ctx,
-    unit: clonedUnit,
-  });
+    await clearDestinationPeek();
+    await peekCameraToDestination({
+      ...ctx,
+      unit: clonedUnit,
+    });
+  } finally {
+    isTeleporting = false;
+  }
 }
