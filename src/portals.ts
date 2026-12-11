@@ -363,13 +363,10 @@ export async function returnCameraToUnit(unitId: string): Promise<void> {
   });
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
 /**
- * Teleports the unit from sourcePortal to destPortal, bypassing Dynamic Fog
- * wall collisions by temporarily detaching any LIGHT attachments during the jump.
+ * Teleports the unit from sourcePortal to destPortal by spawning an exact clone
+ * (plus all its attachments such as Dynamic Fog lights) at the destination and
+ * removing the old instance so Dynamic Fog never computes a wall-colliding path.
  */
 export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
   if (ctx.sourceMeta.locked || ctx.destMeta.locked) return;
@@ -382,54 +379,37 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
 
   const dx = destBounds.center.x - srcBounds.center.x;
   const dy = destBounds.center.y - srcBounds.center.y;
-  const lightSnapshots = attachments.filter(isLight).map((l) => ({
-    id: l.id,
-    visible: l.visible,
-    position: { x: l.position.x + dx, y: l.position.y + dy },
+  const newUnitId = crypto.randomUUID();
+
+  const clonedUnit: Item = {
+    ...ctx.unit,
+    id: newUnitId,
+    position: {
+      x: ctx.unit.position.x + dx,
+      y: ctx.unit.position.y + dy,
+    },
+  };
+
+  const clonedAttachments: Item[] = attachments.map((att) => ({
+    ...att,
+    id: crypto.randomUUID(),
+    attachedTo: att.attachedTo === ctx.unit.id ? newUnitId : att.attachedTo,
+    position: {
+      x: att.position.x + dx,
+      y: att.position.y + dy,
+    },
   }));
 
-  // 1. Temporarily detach/hide LIGHTs so Dynamic Fog doesn't collide with walls on move
-  if (lightSnapshots.length > 0) {
-    await OBR.scene.items.updateItems(
-      lightSnapshots.map((l) => l.id),
-      (draft) => {
-        for (const item of draft) {
-          const snap = lightSnapshots.find((s) => s.id === item.id);
-          item.attachedTo = undefined;
-          item.visible = false;
-          if (snap) item.position = snap.position;
-        }
-      }
-    );
-    await delay(90);
-  }
-
-  // 2. Move the unit cleanly to the destination portal
-  await OBR.scene.items.updateItems([ctx.unit.id], (draft) => {
-    for (const item of draft) {
-      item.position = {
-        x: item.position.x + dx,
-        y: item.position.y + dy,
-      };
-    }
-  });
-
-  // 3. Re-attach LIGHTs at the destination so Dynamic Fog vision updates cleanly
-  if (lightSnapshots.length > 0) {
-    await delay(90);
-    await OBR.scene.items.updateItems(
-      lightSnapshots.map((l) => l.id),
-      (draft) => {
-        for (const item of draft) {
-          const snap = lightSnapshots.find((s) => s.id === item.id);
-          item.attachedTo = ctx.unit.id;
-          item.visible = snap ? snap.visible : true;
-          if (snap) item.position = snap.position;
-        }
-      }
-    );
-  }
+  await OBR.scene.items.addItems([clonedUnit, ...clonedAttachments]);
+  await OBR.scene.items.deleteItems([
+    ctx.unit.id,
+    ...attachments.map((a) => a.id),
+  ]);
+  await OBR.player.select([newUnitId]);
 
   await clearDestinationPeek();
-  await peekCameraToDestination(ctx);
+  await peekCameraToDestination({
+    ...ctx,
+    unit: clonedUnit,
+  });
 }
