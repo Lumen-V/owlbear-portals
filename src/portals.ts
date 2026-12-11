@@ -405,6 +405,25 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
     }));
 
     await OBR.scene.items.deleteItems([ctx.unit.id]);
+    const remaining = await OBR.scene.items.getItems(
+      (i) => i.id === ctx.unit.id
+    );
+
+    if (remaining.length > 0) {
+      // Fallback if player lacks DELETE permission on GM-created token
+      await OBR.scene.items.updateItems([ctx.unit.id], (draft) => {
+        for (const item of draft) {
+          item.position = {
+            x: item.position.x + dx,
+            y: item.position.y + dy,
+          };
+        }
+      });
+      await clearDestinationPeek();
+      await peekCameraToDestination(ctx);
+      return;
+    }
+
     await OBR.scene.items.addItems([clonedUnit, ...clonedAttachments]);
     await OBR.player.select([newUnitId]);
 
