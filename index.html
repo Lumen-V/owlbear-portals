@@ -27,8 +27,9 @@
           <span class="card-title" id="selected-portal-title">Информация о портале</span>
           <span class="status-pill" id="selected-portal-status"></span>
         </div>
-        <div class="portal-route" id="selected-portal-name"></div>
-        <div class="info-row">
+          <div class="portal-route" id="selected-portal-name"></div>
+          <div class="badges-row" id="selected-portal-badges"></div>
+          <div class="info-row">
           <span id="selected-partner-label">Второй портал:</span>
           <strong id="selected-partner-value"></strong>
         </div>
@@ -53,6 +54,7 @@
 
         <div id="portal-active-body" class="hidden">
           <div class="portal-route" id="portal-route"></div>
+          <div class="badges-row" id="active-portal-badges"></div>
           <div class="vision-info" id="vision-info"></div>
           <div id="portal-sealed-msg" class="sealed-msg hidden"></div>
 
@@ -87,6 +89,17 @@
               <span data-unit>кл.</span>
             </label>
           </div>
+          <div class="grid-2">
+            <label class="num-label">
+              <span id="charges-label">Заряды:</span>
+              <input type="number" id="charges-input" min="0" max="99" value="0" />
+            </label>
+            <label class="num-label">
+              <input type="checkbox" id="auto-trigger-input" />
+              <span id="auto-trigger-label">Авто-ловушка</span>
+            </label>
+          </div>
+          <input type="text" id="required-key-input" maxlength="40" placeholder="Ключ-слово (необяз.)" />
           <button type="button" id="create-pair-btn" class="primary-btn">Создать пару (A ↔ B)</button>
         </div>
 

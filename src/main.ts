@@ -11,9 +11,11 @@ import {
   getAllPortals,
   getPortalMeta,
   inspectSelectedPortal,
+  isOnArrivalCooldown,
   peekCameraToDestination,
   PORTAL_META_KEY,
   PortalInfoContext,
+  PortalMetadata,
   returnCameraToUnit,
   showDestinationPeek,
   spawnPortalPair,
@@ -30,6 +32,7 @@ const selectedPortalCard = document.getElementById("selected-portal-card") as HT
 const selectedPortalTitle = document.getElementById("selected-portal-title") as HTMLSpanElement;
 const selectedPortalStatus = document.getElementById("selected-portal-status") as HTMLSpanElement;
 const selectedPortalName = document.getElementById("selected-portal-name") as HTMLDivElement;
+const selectedPortalBadges = document.getElementById("selected-portal-badges") as HTMLDivElement;
 const selectedPartnerLabel = document.getElementById("selected-partner-label") as HTMLSpanElement;
 const selectedPartnerValue = document.getElementById("selected-partner-value") as HTMLElement;
 const selectedUnitsCount = document.getElementById("selected-units-count") as HTMLSpanElement;
@@ -43,6 +46,7 @@ const standingTitle = document.getElementById("standing-title") as HTMLDivElemen
 const notOnPortal = document.getElementById("not-on-portal") as HTMLDivElement;
 const portalActiveBody = document.getElementById("portal-active-body") as HTMLDivElement;
 const portalRoute = document.getElementById("portal-route") as HTMLDivElement;
+const activePortalBadges = document.getElementById("active-portal-badges") as HTMLDivElement;
 const visionInfo = document.getElementById("vision-info") as HTMLDivElement;
 const portalSealedMsg = document.getElementById("portal-sealed-msg") as HTMLDivElement;
 const teleportBtn = document.getElementById("teleport-btn") as HTMLButtonElement;
@@ -56,6 +60,11 @@ const padSizeLabel = document.getElementById("pad-size-label") as HTMLSpanElemen
 const padSizeSelect = document.getElementById("pad-size-select") as HTMLSelectElement;
 const visionLimitLabel = document.getElementById("vision-limit-label") as HTMLSpanElement;
 const visionLimitInput = document.getElementById("vision-limit-input") as HTMLInputElement;
+const chargesLabel = document.getElementById("charges-label") as HTMLSpanElement;
+const chargesInput = document.getElementById("charges-input") as HTMLInputElement;
+const autoTriggerInput = document.getElementById("auto-trigger-input") as HTMLInputElement;
+const autoTriggerLabel = document.getElementById("auto-trigger-label") as HTMLSpanElement;
+const requiredKeyInput = document.getElementById("required-key-input") as HTMLInputElement;
 const createPairBtn = document.getElementById("create-pair-btn") as HTMLButtonElement;
 const pairsHeader = document.getElementById("pairs-header") as HTMLDivElement;
 const pairsList = document.getElementById("pairs-list") as HTMLUListElement;
@@ -98,6 +107,9 @@ function applyLanguage(): void {
   portalNameInput.placeholder = tr.portalNamePlaceholder;
   padSizeLabel.textContent = tr.padSizeLabel;
   visionLimitLabel.textContent = tr.visionLimitLabel;
+  chargesLabel.textContent = tr.chargesLabel;
+  autoTriggerLabel.textContent = tr.autoTriggerLabel;
+  requiredKeyInput.placeholder = tr.requiredKeyPlaceholder;
   createPairBtn.textContent = tr.createPairBtn;
   pairsHeader.textContent = tr.pairsHeader;
   document.querySelectorAll<HTMLElement>("[data-unit]").forEach((el) => {
@@ -107,6 +119,29 @@ function applyLanguage(): void {
   renderSelectedPortalInfo();
   renderActiveContext();
   void refreshPairsList();
+}
+
+function renderBadges(container: HTMLElement, meta: PortalMetadata): void {
+  const tr = t();
+  container.innerHTML = "";
+  if (meta.autoTrigger) {
+    const b = document.createElement("span");
+    b.className = "meta-badge auto";
+    b.textContent = tr.autoTriggerBadge;
+    container.appendChild(b);
+  }
+  if (meta.charges !== undefined && meta.charges !== null) {
+    const b = document.createElement("span");
+    b.className = "meta-badge";
+    b.textContent = tr.chargesRemaining(meta.charges);
+    container.appendChild(b);
+  }
+  if (meta.requiredKey) {
+    const b = document.createElement("span");
+    b.className = "meta-badge key";
+    b.textContent = tr.requiredKeyBadge(meta.requiredKey);
+    container.appendChild(b);
+  }
 }
 
 function renderSelectedPortalInfo(): void {
@@ -121,6 +156,7 @@ function renderSelectedPortalInfo(): void {
     selectedInfo.meta.locked || Boolean(selectedInfo.partnerMeta?.locked);
 
   selectedPortalName.textContent = selectedInfo.meta.label;
+  renderBadges(selectedPortalBadges, selectedInfo.meta);
   selectedPortalStatus.textContent = isLocked ? `🔒 ${tr.statusLocked}` : tr.statusOpen;
   selectedPortalStatus.className = `status-pill ${isLocked ? "locked" : "open"}`;
 
@@ -160,6 +196,7 @@ function renderActiveContext(): void {
   portalActiveBody.classList.remove("hidden");
 
   portalRoute.textContent = `${activeCtx.sourceMeta.label} → ${activeCtx.destMeta.label}`;
+  renderBadges(activePortalBadges, activeCtx.sourceMeta);
   const tokenCellsStr =
     activeCtx.tokenVisionCells !== null
       ? `${activeCtx.tokenVisionCells} ${tr.cellsUnit}`
@@ -171,8 +208,22 @@ function renderActiveContext(): void {
   );
 
   const sealed = activeCtx.sourceMeta.locked || activeCtx.destMeta.locked;
-  portalSealedMsg.classList.toggle("hidden", !sealed);
-  teleportBtn.disabled = sealed;
+  const requiredKey = activeCtx.sourceMeta.requiredKey || activeCtx.destMeta.requiredKey;
+  if (sealed) {
+    portalSealedMsg.textContent = tr.portalLockedMsg;
+    portalSealedMsg.classList.remove("hidden");
+  } else if (!activeCtx.hasCharges) {
+    portalSealedMsg.textContent = tr.noChargesMsg;
+    portalSealedMsg.classList.remove("hidden");
+  } else if (!activeCtx.hasRequiredKey && requiredKey) {
+    portalSealedMsg.textContent = tr.keyMissingMsg(requiredKey);
+    portalSealedMsg.classList.remove("hidden");
+  } else {
+    portalSealedMsg.classList.add("hidden");
+  }
+
+  const blocked = sealed || !activeCtx.hasCharges || !activeCtx.hasRequiredKey;
+  teleportBtn.disabled = blocked;
   peekBtn.disabled = sealed;
 }
 
@@ -206,6 +257,20 @@ async function refreshAll(fromSelectionChange = false): Promise<void> {
   renderActiveContext();
 
   if (activeCtx) {
+    const canAutoFire =
+      Boolean(activeCtx.sourceMeta.autoTrigger) &&
+      !activeCtx.sourceMeta.locked &&
+      !activeCtx.destMeta.locked &&
+      activeCtx.hasCharges &&
+      activeCtx.hasRequiredKey &&
+      !isOnArrivalCooldown(activeCtx.unit.id);
+
+    if (canAutoFire) {
+      lastPeekKey = "";
+      await teleportUnit(activeCtx);
+      return;
+    }
+
     const key = `${activeCtx.unit.id}:${activeCtx.sourcePortal.id}:${activeCtx.effectiveVisionCells}:${activeCtx.sourceMeta.locked}`;
     if (key !== lastPeekKey) {
       lastPeekKey = key;
@@ -248,12 +313,17 @@ async function refreshPairsList(): Promise<void> {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "pair-name";
-    const lockPrefix = meta.locked ? "🔒 " : "";
+    const lockPrefix = meta.locked ? "🔒 " : meta.autoTrigger ? "⚡ " : "";
+    const chargeTag =
+      meta.charges !== undefined && meta.charges !== null
+        ? ` [${meta.charges}]`
+        : "";
     nameSpan.textContent =
       lockPrefix +
       (partnerMeta
         ? tr.pairLinkLabel(meta.label, partnerMeta.label)
-        : `${meta.label} (—)`);
+        : `${meta.label} (—)`) +
+      chargeTag;
 
     const btns = document.createElement("div");
     btns.className = "pair-btns";
@@ -375,12 +445,20 @@ function setupDomEvents(): void {
   createPairBtn.addEventListener("click", () => {
     const sizeCells = Number(padSizeSelect.value) || 3;
     const maxVisionCells = Math.max(1, Number(visionLimitInput.value) || 6);
+    const rawCharges = Math.max(0, Number(chargesInput.value) || 0);
+    const charges = rawCharges > 0 ? rawCharges : null;
     void spawnPortalPair({
       baseName: portalNameInput.value,
       sizeCells,
       maxVisionCells,
+      autoTrigger: autoTriggerInput.checked,
+      charges,
+      requiredKey: requiredKeyInput.value,
     }).then(() => {
       portalNameInput.value = "";
+      requiredKeyInput.value = "";
+      chargesInput.value = "0";
+      autoTriggerInput.checked = false;
     });
   });
 

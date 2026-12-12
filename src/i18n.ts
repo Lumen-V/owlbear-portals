@@ -8,6 +8,15 @@ export interface Translations {
   standingOnTitle: string;
   notOnPortal: string;
   portalLockedMsg: string;
+  keyMissingMsg: (key: string) => string;
+  noChargesMsg: string;
+  chargesLabel: string;
+  chargesInfinite: string;
+  chargesRemaining: (left: number) => string;
+  autoTriggerLabel: string;
+  autoTriggerBadge: string;
+  requiredKeyPlaceholder: string;
+  requiredKeyBadge: (key: string) => string;
   teleportBtn: string;
   teleportAllBtn: (count: number) => string;
   peekBtn: string;
@@ -44,6 +53,15 @@ const RU: Translations = {
   standingOnTitle: "Активный портал",
   notOnPortal: "Поставьте своего юнита (или выделите портал) на карте, чтобы увидеть информацию и телепортироваться.",
   portalLockedMsg: "Портал заблокирован Мастером — игроки не могут войти.",
+  keyMissingMsg: (key) => `Нужен ключ: «${key}» в имени или описании юнита.`,
+  noChargesMsg: "Заряды портала исчерпаны.",
+  chargesLabel: "Заряды (0 = ∞):",
+  chargesInfinite: "∞",
+  chargesRemaining: (left) => `Зарядов: ${left}`,
+  autoTriggerLabel: "Авто-телепорт (ловушка)",
+  autoTriggerBadge: "⚡ Авто",
+  requiredKeyPlaceholder: "Ключ-слово (необяз.)",
+  requiredKeyBadge: (key) => `🗝 ${key}`,
   teleportBtn: "Войти в портал [E]",
   teleportAllBtn: (count) => `Переместить всех (${count})`,
   peekBtn: "Взглянуть на выход [V]",
@@ -81,6 +99,15 @@ const EN: Translations = {
   standingOnTitle: "Active Portal",
   notOnPortal: "Move your unit onto a portal pad (or click a portal) to inspect it and teleport.",
   portalLockedMsg: "This portal is locked by the GM — players cannot enter.",
+  keyMissingMsg: (key) => `Requires key: "${key}" in unit name or description.`,
+  noChargesMsg: "Portal charges are depleted.",
+  chargesLabel: "Charges (0 = ∞):",
+  chargesInfinite: "∞",
+  chargesRemaining: (left) => `Charges: ${left}`,
+  autoTriggerLabel: "Auto-teleport (trap)",
+  autoTriggerBadge: "⚡ Auto",
+  requiredKeyPlaceholder: "Key word (optional)",
+  requiredKeyBadge: (key) => `🗝 ${key}`,
   teleportBtn: "Enter Portal [E]",
   teleportAllBtn: (count) => `Teleport All (${count})`,
   peekBtn: "Peek Destination [V]",

@@ -19,6 +19,9 @@ export interface PortalMetadata {
   maxVisionCells: number; // Dynamic Fog vision cap through the portal
   color: string;
   locked: boolean;
+  autoTrigger?: boolean; // Trap mode: teleport immediately on step
+  charges?: number | null; // null/undefined = infinite, >= 0 = remaining uses
+  requiredKey?: string; // Optional keyword required in unit name/description
 }
 
 export interface PortalInfoContext {
@@ -38,6 +41,8 @@ export interface ActivePortalContext {
   destMeta: PortalMetadata;
   tokenVisionCells: number | null;
   effectiveVisionCells: number;
+  hasRequiredKey: boolean;
+  hasCharges: boolean;
 }
 
 const PORTAL_COLORS = [
@@ -60,6 +65,14 @@ export async function getAllPortals(): Promise<Item[]> {
   return OBR.scene.items.getItems((item) => getPortalMeta(item) !== null);
 }
 
+export function unitHasKey(unit: Item, requiredKey?: string): boolean {
+  const key = requiredKey?.trim().toLowerCase();
+  if (!key) return true;
+  const name = (unit.name || "").toLowerCase();
+  const desc = (unit.description || "").toLowerCase();
+  return name.includes(key) || desc.includes(key);
+}
+
 /**
  * Spawns a strictly 1-to-1 paired portal pad set (A <-> B) near the current viewport center.
  */
@@ -67,6 +80,9 @@ export async function spawnPortalPair(params: {
   baseName: string;
   sizeCells: number;
   maxVisionCells: number;
+  autoTrigger: boolean;
+  charges: number | null;
+  requiredKey: string;
 }): Promise<void> {
   const dpi = await OBR.scene.grid.getDpi();
   const existing = await getAllPortals();
@@ -111,6 +127,9 @@ export async function spawnPortalPair(params: {
     maxVisionCells: params.maxVisionCells,
     color,
     locked: false,
+    autoTrigger: params.autoTrigger,
+    charges: params.charges,
+    requiredKey: params.requiredKey.trim() || undefined,
   };
   const metaB: PortalMetadata = {
     label: `${labelBase} B`,
@@ -119,6 +138,9 @@ export async function spawnPortalPair(params: {
     maxVisionCells: params.maxVisionCells,
     color,
     locked: false,
+    autoTrigger: params.autoTrigger,
+    charges: params.charges,
+    requiredKey: params.requiredKey.trim() || undefined,
   };
 
   const padA = buildShape()
@@ -332,6 +354,7 @@ export async function teleportAllUnitsOnPortal(
         (att) => att.id !== unit.id && att.attachedTo === unit.id
       );
       const newUnitId = crypto.randomUUID();
+      arrivalCooldowns.set(newUnitId, Date.now() + 3500);
       newIds.push(newUnitId);
       toDelete.push(unit.id);
 
@@ -361,6 +384,9 @@ export async function teleportAllUnitsOnPortal(
     await OBR.scene.items.addItems(toAdd);
     if (newIds.length > 0) {
       await OBR.player.select(newIds);
+    }
+    if (role !== "GM") {
+      await consumePairCharge(info.portal.id, info.partner.id, 1);
     }
 
     await clearDestinationPeek();
@@ -441,6 +467,13 @@ export async function detectActivePortalForPlayer(): Promise<ActivePortalContext
           tokenVisionCells !== null
             ? Math.min(tokenVisionCells, meta.maxVisionCells)
             : meta.maxVisionCells;
+        const requiredKey = meta.requiredKey || destMeta.requiredKey;
+        const hasRequiredKey = unitHasKey(unit, requiredKey);
+        const remainingCharges = meta.charges;
+        const hasCharges =
+          remainingCharges === undefined ||
+          remainingCharges === null ||
+          remainingCharges > 0;
 
         return {
           unit,
@@ -450,6 +483,8 @@ export async function detectActivePortalForPlayer(): Promise<ActivePortalContext
           destMeta,
           tokenVisionCells,
           effectiveVisionCells,
+          hasRequiredKey,
+          hasCharges,
         };
       }
     }
@@ -543,6 +578,41 @@ export async function returnCameraToUnit(unitId: string): Promise<void> {
 }
 
 let isTeleporting = false;
+const arrivalCooldowns = new Map<string, number>();
+
+export function isOnArrivalCooldown(unitId: string): boolean {
+  const until = arrivalCooldowns.get(unitId);
+  if (!until) return false;
+  if (Date.now() > until) {
+    arrivalCooldowns.delete(unitId);
+    return false;
+  }
+  return true;
+}
+
+async function consumePairCharge(
+  idA: string,
+  idB: string | null,
+  amount = 1
+): Promise<void> {
+  const ids = idB ? [idA, idB] : [idA];
+  let depleted = false;
+
+  await OBR.scene.items.updateItems(ids, (draft) => {
+    for (const item of draft) {
+      const meta = getPortalMeta(item);
+      if (!meta || meta.charges === undefined || meta.charges === null) continue;
+      meta.charges = Math.max(0, meta.charges - amount);
+      if (meta.charges === 0) {
+        depleted = true;
+      }
+    }
+  });
+
+  if (depleted) {
+    await togglePairLock(idA, idB, true);
+  }
+}
 
 /**
  * Teleports the unit from sourcePortal to destPortal by spawning an exact clone
@@ -551,6 +621,7 @@ let isTeleporting = false;
  */
 export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
   if (isTeleporting || ctx.sourceMeta.locked || ctx.destMeta.locked) return;
+  if (!ctx.hasCharges || !ctx.hasRequiredKey) return;
   isTeleporting = true;
 
   try {
@@ -563,6 +634,9 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
     const dx = destBounds.center.x - srcBounds.center.x;
     const dy = destBounds.center.y - srcBounds.center.y;
     const newUnitId = crypto.randomUUID();
+
+    // Cooldown prevents infinite ping-pong on auto-trigger trap portals
+    arrivalCooldowns.set(newUnitId, Date.now() + 3500);
 
     const realAttachments = attachments.filter(
       (att) => att.id !== ctx.unit.id && att.attachedTo === ctx.unit.id
@@ -594,6 +668,7 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
 
     if (remaining.length > 0) {
       // Fallback if player lacks DELETE permission on GM-created token
+      arrivalCooldowns.set(ctx.unit.id, Date.now() + 3500);
       await OBR.scene.items.updateItems([ctx.unit.id], (draft) => {
         for (const item of draft) {
           item.position = {
@@ -602,6 +677,7 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
           };
         }
       });
+      await consumePairCharge(ctx.sourcePortal.id, ctx.destPortal.id, 1);
       await clearDestinationPeek();
       await peekCameraToDestination(ctx);
       return;
@@ -609,6 +685,7 @@ export async function teleportUnit(ctx: ActivePortalContext): Promise<void> {
 
     await OBR.scene.items.addItems([clonedUnit, ...clonedAttachments]);
     await OBR.player.select([newUnitId]);
+    await consumePairCharge(ctx.sourcePortal.id, ctx.destPortal.id, 1);
 
     await clearDestinationPeek();
     await peekCameraToDestination({
