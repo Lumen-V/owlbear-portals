@@ -1,6 +1,6 @@
 {
   "name": "Runic Portals",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "manifest_version": 1,
   "description": "Paired 1-to-1 teleporters with Dynamic Fog destination vision preview, auto-traps, charges, and key locks.",
   "icon": "/icon.svg",
