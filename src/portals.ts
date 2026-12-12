@@ -220,8 +220,8 @@ export async function togglePairLock(
       const meta = getPortalMeta(item);
       if (!meta) continue;
       meta.locked = locked;
-      const baseName = meta.label.replace(/^🔒\s*/, "");
-      item.name = locked ? `🔒 ${baseName}` : baseName;
+      const baseName = meta.label.replace(/^(\[LOCKED\]|🔒)\s*/, "");
+      item.name = locked ? `[LOCKED] ${baseName}` : baseName;
       if (isShape(item)) {
         item.style.strokeColor = locked ? "#ef4444" : meta.color;
         item.style.fillColor = locked ? "#ef4444" : meta.color;

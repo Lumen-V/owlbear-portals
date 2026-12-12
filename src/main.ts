@@ -157,7 +157,7 @@ function renderSelectedPortalInfo(): void {
 
   selectedPortalName.textContent = selectedInfo.meta.label;
   renderBadges(selectedPortalBadges, selectedInfo.meta);
-  selectedPortalStatus.textContent = isLocked ? `🔒 ${tr.statusLocked}` : tr.statusOpen;
+  selectedPortalStatus.textContent = isLocked ? tr.statusLocked : tr.statusOpen;
   selectedPortalStatus.className = `status-pill ${isLocked ? "locked" : "open"}`;
 
   selectedPartnerValue.textContent = selectedInfo.partnerMeta
@@ -313,7 +313,11 @@ async function refreshPairsList(): Promise<void> {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "pair-name";
-    const lockPrefix = meta.locked ? "🔒 " : meta.autoTrigger ? "⚡ " : "";
+    const lockPrefix = meta.locked
+      ? `[${tr.statusLocked}] `
+      : meta.autoTrigger
+      ? `[${tr.autoTriggerBadge}] `
+      : "";
     const chargeTag =
       meta.charges !== undefined && meta.charges !== null
         ? ` [${meta.charges}]`
