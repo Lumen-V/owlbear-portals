@@ -21,6 +21,32 @@
 
       <div id="scene-warning" class="warning hidden"></div>
 
+      <!-- Shown when clicking/selecting a Portal pad on the map -->
+      <section class="portal-card info-card hidden" id="selected-portal-card">
+        <div class="card-header-row">
+          <span class="card-title" id="selected-portal-title">Информация о портале</span>
+          <span class="status-pill" id="selected-portal-status"></span>
+        </div>
+        <div class="portal-route" id="selected-portal-name"></div>
+        <div class="info-row">
+          <span id="selected-partner-label">Второй портал:</span>
+          <strong id="selected-partner-value"></strong>
+        </div>
+        <div class="info-row">
+          <span id="selected-units-count"></span>
+          <span class="location-badge" id="selected-location-badge"></span>
+        </div>
+        <div id="selected-sealed-msg" class="sealed-msg hidden"></div>
+        <div class="portal-actions">
+          <button type="button" id="teleport-all-btn" class="primary-btn">Переместить всех</button>
+          <div class="peek-row">
+            <button type="button" id="focus-exit-btn" class="secondary-btn">Показать выход</button>
+            <button type="button" id="info-lock-btn" class="secondary-btn hidden">Заблокировать</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Shown when standing with a unit on a Portal pad -->
       <section class="portal-card" id="active-portal-card">
         <div class="card-title" id="standing-title">Активный портал</div>
         <div id="not-on-portal" class="muted-msg"></div>

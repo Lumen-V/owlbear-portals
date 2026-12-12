@@ -9,9 +9,19 @@ export interface Translations {
   notOnPortal: string;
   portalLockedMsg: string;
   teleportBtn: string;
+  teleportAllBtn: (count: number) => string;
   peekBtn: string;
   returnBtn: string;
   visionInfo: (tokenCells: string, portalLimit: number, effective: string) => string;
+  selectedPortalTitle: string;
+  statusLabel: string;
+  statusOpen: string;
+  statusLocked: string;
+  partnerLabel: string;
+  partnerMissing: string;
+  locationLabel: (distCells: number, dir: string) => string;
+  unitsOnPad: (count: number) => string;
+  focusExitBtn: string;
   gmSectionTitle: string;
   createPairBtn: string;
   portalNamePlaceholder: string;
@@ -24,24 +34,31 @@ export interface Translations {
   lockBtn: string;
   unlockBtn: string;
   deletePairBtn: string;
-  bindExistingTitle: string;
-  bindPortalA: string;
-  bindPortalB: string;
   contextTeleport: string;
-  contextPeek: string;
+  contextPortalInfo: string;
 }
 
 const RU: Translations = {
   appTitle: "Рунные Порталы",
   sceneWarning: "Откройте сцену в Owlbear Rodeo, чтобы использовать порталы.",
   standingOnTitle: "Активный портал",
-  notOnPortal: "Поставьте своего юнита (или выделите его) на плиту портала, чтобы увидеть выход и телепортироваться.",
-  portalLockedMsg: "Портал запечатан Мастером.",
+  notOnPortal: "Поставьте своего юнита (или выделите портал) на карте, чтобы увидеть информацию и телепортироваться.",
+  portalLockedMsg: "Портал заблокирован Мастером — игроки не могут войти.",
   teleportBtn: "Войти в портал [E]",
+  teleportAllBtn: (count) => `Переместить всех (${count})`,
   peekBtn: "Взглянуть на выход [V]",
   returnBtn: "Вернуться к юниту [R]",
   visionInfo: (tokenCells, portalLimit, effective) =>
     `Зрение юнита: ${tokenCells} | Лимит портала: ${portalLimit} кл. → Видно: ${effective} кл.`,
+  selectedPortalTitle: "Информация о портале",
+  statusLabel: "Статус:",
+  statusOpen: "Открыт",
+  statusLocked: "Заблокирован",
+  partnerLabel: "Второй портал:",
+  partnerMissing: "Не связан",
+  locationLabel: (dist, dir) => `${dir} ${dist} кл.`,
+  unitsOnPad: (count) => `Юнитов на плите: ${count}`,
+  focusExitBtn: "Показать второй портал",
   gmSectionTitle: "Мастерская порталов (1-к-1)",
   createPairBtn: "Создать пару порталов (A ↔ B)",
   portalNamePlaceholder: "Название (напр. Склеп)",
@@ -51,27 +68,34 @@ const RU: Translations = {
   pairsHeader: "Связанные пары (A ↔ B)",
   noPairs: "На сцене пока нет порталов.",
   pairLinkLabel: (a, b) => `${a} ↔ ${b}`,
-  lockBtn: "Закрыть",
-  unlockBtn: "Открыть",
+  lockBtn: "Заблокировать",
+  unlockBtn: "Разблокировать",
   deletePairBtn: "Удалить",
-  bindExistingTitle: "Привязать к выделенному объекту:",
-  bindPortalA: "Сделать порталом (или парой)",
-  bindPortalB: "Связать с другим порталом 1-к-1",
   contextTeleport: "Войти в портал",
-  contextPeek: "Посмотреть выход портала",
+  contextPortalInfo: "Инфо о портале",
 };
 
 const EN: Translations = {
   appTitle: "Runic Portals",
   sceneWarning: "Open a scene in Owlbear Rodeo to use portals.",
   standingOnTitle: "Active Portal",
-  notOnPortal: "Move (or select) your unit onto a portal pad to preview the destination and teleport.",
-  portalLockedMsg: "This portal is sealed by the GM.",
+  notOnPortal: "Move your unit onto a portal pad (or click a portal) to inspect it and teleport.",
+  portalLockedMsg: "This portal is locked by the GM — players cannot enter.",
   teleportBtn: "Enter Portal [E]",
+  teleportAllBtn: (count) => `Teleport All (${count})`,
   peekBtn: "Peek Destination [V]",
   returnBtn: "Return to Unit [R]",
   visionInfo: (tokenCells, portalLimit, effective) =>
     `Unit vision: ${tokenCells} | Portal cap: ${portalLimit} cells → Visible: ${effective} cells`,
+  selectedPortalTitle: "Portal Info",
+  statusLabel: "Status:",
+  statusOpen: "Open",
+  statusLocked: "Locked",
+  partnerLabel: "Linked portal:",
+  partnerMissing: "Unlinked",
+  locationLabel: (dist, dir) => `${dir} ${dist} cells`,
+  unitsOnPad: (count) => `Units on pad: ${count}`,
+  focusExitBtn: "Locate Second Portal",
   gmSectionTitle: "Portal Forge (Strict 1-to-1)",
   createPairBtn: "Spawn Portal Pair (A ↔ B)",
   portalNamePlaceholder: "Name (e.g. Crypt)",
@@ -81,14 +105,11 @@ const EN: Translations = {
   pairsHeader: "Linked Pairs (A ↔ B)",
   noPairs: "No portals on this scene yet.",
   pairLinkLabel: (a, b) => `${a} ↔ ${b}`,
-  lockBtn: "Seal",
-  unlockBtn: "Unseal",
+  lockBtn: "Lock",
+  unlockBtn: "Unlock",
   deletePairBtn: "Delete",
-  bindExistingTitle: "Turn selected map object into portal:",
-  bindPortalA: "Mark as Portal",
-  bindPortalB: "Link 1-to-1",
   contextTeleport: "Enter Portal",
-  contextPeek: "Peek Portal Destination",
+  contextPortalInfo: "Portal Info",
 };
 
 export const TRANSLATIONS: Record<Lang, Translations> = { ru: RU, en: EN };

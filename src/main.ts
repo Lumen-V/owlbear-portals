@@ -7,12 +7,17 @@ import {
   deletePortalPair,
   detectActivePortalForPlayer,
   EXTENSION_ID,
+  focusCameraOnPortal,
   getAllPortals,
   getPortalMeta,
+  inspectSelectedPortal,
   peekCameraToDestination,
+  PORTAL_META_KEY,
+  PortalInfoContext,
   returnCameraToUnit,
   showDestinationPeek,
   spawnPortalPair,
+  teleportAllUnitsOnPortal,
   teleportUnit,
   togglePairLock,
 } from "./portals";
@@ -20,6 +25,20 @@ import {
 const appTitleEl = document.getElementById("app-title") as HTMLSpanElement;
 const langBtn = document.getElementById("lang-btn") as HTMLButtonElement;
 const sceneWarning = document.getElementById("scene-warning") as HTMLDivElement;
+
+const selectedPortalCard = document.getElementById("selected-portal-card") as HTMLElement;
+const selectedPortalTitle = document.getElementById("selected-portal-title") as HTMLSpanElement;
+const selectedPortalStatus = document.getElementById("selected-portal-status") as HTMLSpanElement;
+const selectedPortalName = document.getElementById("selected-portal-name") as HTMLDivElement;
+const selectedPartnerLabel = document.getElementById("selected-partner-label") as HTMLSpanElement;
+const selectedPartnerValue = document.getElementById("selected-partner-value") as HTMLElement;
+const selectedUnitsCount = document.getElementById("selected-units-count") as HTMLSpanElement;
+const selectedLocationBadge = document.getElementById("selected-location-badge") as HTMLSpanElement;
+const selectedSealedMsg = document.getElementById("selected-sealed-msg") as HTMLDivElement;
+const teleportAllBtn = document.getElementById("teleport-all-btn") as HTMLButtonElement;
+const focusExitBtn = document.getElementById("focus-exit-btn") as HTMLButtonElement;
+const infoLockBtn = document.getElementById("info-lock-btn") as HTMLButtonElement;
+
 const standingTitle = document.getElementById("standing-title") as HTMLDivElement;
 const notOnPortal = document.getElementById("not-on-portal") as HTMLDivElement;
 const portalActiveBody = document.getElementById("portal-active-body") as HTMLDivElement;
@@ -45,7 +64,10 @@ let currentLang: Lang = getInitialLang();
 let sceneReady = false;
 let isGm = false;
 let activeCtx: ActivePortalContext | null = null;
+let selectedInfo: PortalInfoContext | null = null;
 let lastPeekKey = "";
+let lastOpenedPortalId: string | null = null;
+let lastOpenedAt = 0;
 
 function t() {
   return TRANSLATIONS[currentLang];
@@ -62,6 +84,10 @@ function applyLanguage(): void {
   appTitleEl.textContent = tr.appTitle;
   langBtn.textContent = currentLang === "ru" ? "EN" : "RU";
   sceneWarning.textContent = tr.sceneWarning;
+  selectedPortalTitle.textContent = tr.selectedPortalTitle;
+  selectedPartnerLabel.textContent = tr.partnerLabel;
+  selectedSealedMsg.textContent = tr.portalLockedMsg;
+  focusExitBtn.textContent = tr.focusExitBtn;
   standingTitle.textContent = tr.standingOnTitle;
   notOnPortal.textContent = tr.notOnPortal;
   portalSealedMsg.textContent = tr.portalLockedMsg;
@@ -78,8 +104,48 @@ function applyLanguage(): void {
     el.textContent = tr.cellsUnit;
   });
 
+  renderSelectedPortalInfo();
   renderActiveContext();
   void refreshPairsList();
+}
+
+function renderSelectedPortalInfo(): void {
+  const tr = t();
+  if (!selectedInfo) {
+    selectedPortalCard.classList.add("hidden");
+    return;
+  }
+
+  selectedPortalCard.classList.remove("hidden");
+  const isLocked =
+    selectedInfo.meta.locked || Boolean(selectedInfo.partnerMeta?.locked);
+
+  selectedPortalName.textContent = selectedInfo.meta.label;
+  selectedPortalStatus.textContent = isLocked ? `🔒 ${tr.statusLocked}` : tr.statusOpen;
+  selectedPortalStatus.className = `status-pill ${isLocked ? "locked" : "open"}`;
+
+  selectedPartnerValue.textContent = selectedInfo.partnerMeta
+    ? selectedInfo.partnerMeta.label
+    : tr.partnerMissing;
+
+  selectedUnitsCount.textContent = tr.unitsOnPad(selectedInfo.unitsOnPad.length);
+  selectedLocationBadge.textContent =
+    selectedInfo.distanceCells !== null
+      ? tr.locationLabel(selectedInfo.distanceCells, selectedInfo.directionArrow)
+      : "—";
+
+  selectedSealedMsg.classList.toggle("hidden", !isLocked);
+
+  teleportAllBtn.textContent = tr.teleportAllBtn(selectedInfo.unitsOnPad.length);
+  teleportAllBtn.disabled =
+    !selectedInfo.partner ||
+    selectedInfo.unitsOnPad.length === 0 ||
+    (isLocked && !isGm);
+
+  focusExitBtn.disabled = !selectedInfo.partner;
+
+  infoLockBtn.classList.toggle("hidden", !isGm);
+  infoLockBtn.textContent = selectedInfo.meta.locked ? tr.unlockBtn : tr.lockBtn;
 }
 
 function renderActiveContext(): void {
@@ -110,11 +176,30 @@ function renderActiveContext(): void {
   peekBtn.disabled = sealed;
 }
 
-async function refreshActivePortal(): Promise<void> {
+async function refreshAll(fromSelectionChange = false): Promise<void> {
   if (!sceneReady) {
     activeCtx = null;
+    selectedInfo = null;
+    renderSelectedPortalInfo();
     renderActiveContext();
     return;
+  }
+
+  selectedInfo = await inspectSelectedPortal();
+  renderSelectedPortalInfo();
+
+  if (fromSelectionChange && selectedInfo) {
+    const now = Date.now();
+    if (
+      lastOpenedPortalId !== selectedInfo.portal.id ||
+      now - lastOpenedAt > 2500
+    ) {
+      lastOpenedPortalId = selectedInfo.portal.id;
+      lastOpenedAt = now;
+      void OBR.action.open();
+    }
+  } else if (!selectedInfo) {
+    lastOpenedPortalId = null;
   }
 
   activeCtx = await detectActivePortalForPlayer();
@@ -163,9 +248,12 @@ async function refreshPairsList(): Promise<void> {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "pair-name";
-    nameSpan.textContent = partnerMeta
-      ? tr.pairLinkLabel(meta.label, partnerMeta.label)
-      : `${meta.label} (—)`;
+    const lockPrefix = meta.locked ? "🔒 " : "";
+    nameSpan.textContent =
+      lockPrefix +
+      (partnerMeta
+        ? tr.pairLinkLabel(meta.label, partnerMeta.label)
+        : `${meta.label} (—)`);
 
     const btns = document.createElement("div");
     btns.className = "pair-btns";
@@ -210,7 +298,10 @@ async function registerContextMenus(): Promise<void> {
         filter: {
           min: 1,
           max: 1,
-          some: [{ key: "layer", value: "CHARACTER" }, { key: "layer", value: "MOUNT" }],
+          some: [
+            { key: "layer", value: "CHARACTER" },
+            { key: "layer", value: "MOUNT" },
+          ],
         },
       },
     ],
@@ -223,6 +314,25 @@ async function registerContextMenus(): Promise<void> {
       }
     },
   });
+
+  await OBR.contextMenu.create({
+    id: `${EXTENSION_ID}/portal-info`,
+    icons: [
+      {
+        icon: iconUrl,
+        label: t().contextPortalInfo,
+        filter: {
+          min: 1,
+          max: 1,
+          every: [{ key: ["metadata", PORTAL_META_KEY], operator: "!=", value: undefined }],
+        },
+      },
+    ],
+    async onClick() {
+      await OBR.action.open();
+      await refreshAll(false);
+    },
+  });
 }
 
 function setupDomEvents(): void {
@@ -231,6 +341,23 @@ function setupDomEvents(): void {
     saveLang(currentLang);
     applyLanguage();
     if (OBR.isReady) void registerContextMenus();
+  });
+
+  teleportAllBtn.addEventListener("click", () => {
+    if (selectedInfo) void teleportAllUnitsOnPortal(selectedInfo);
+  });
+
+  focusExitBtn.addEventListener("click", () => {
+    if (selectedInfo?.partner) void focusCameraOnPortal(selectedInfo.partner.id);
+  });
+
+  infoLockBtn.addEventListener("click", () => {
+    if (!selectedInfo) return;
+    void togglePairLock(
+      selectedInfo.portal.id,
+      selectedInfo.partner?.id ?? null,
+      !selectedInfo.meta.locked
+    );
   });
 
   teleportBtn.addEventListener("click", () => {
@@ -257,7 +384,6 @@ function setupDomEvents(): void {
     });
   });
 
-  // One-key teleport ('E' / 'T'), Peek ('V'), Return ('R') when panel is focused
   window.addEventListener("keydown", (e) => {
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -294,7 +420,7 @@ async function init(): Promise<void> {
     const onScene = async (ready: boolean) => {
       sceneReady = ready;
       sceneWarning.classList.toggle("hidden", ready);
-      await refreshActivePortal();
+      await refreshAll(false);
       await refreshPairsList();
     };
 
@@ -304,12 +430,12 @@ async function init(): Promise<void> {
     });
 
     OBR.scene.items.onChange(() => {
-      void refreshActivePortal();
+      void refreshAll(false);
       void refreshPairsList();
     });
 
     OBR.player.onChange(() => {
-      void refreshActivePortal();
+      void refreshAll(true);
     });
   });
 }

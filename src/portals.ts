@@ -3,6 +3,7 @@ import OBR, {
   buildLight,
   buildShape,
   isLight,
+  isShape,
   Item,
 } from "@owlbear-rodeo/sdk";
 
@@ -20,6 +21,15 @@ export interface PortalMetadata {
   locked: boolean;
 }
 
+export interface PortalInfoContext {
+  portal: Item;
+  meta: PortalMetadata;
+  partner: Item | null;
+  partnerMeta: PortalMetadata | null;
+  distanceCells: number | null;
+  directionArrow: string;
+  unitsOnPad: Item[];
+}
 export interface ActivePortalContext {
   unit: Item;
   sourcePortal: Item;
@@ -186,9 +196,178 @@ export async function togglePairLock(
   await OBR.scene.items.updateItems(ids, (draft) => {
     for (const item of draft) {
       const meta = getPortalMeta(item);
-      if (meta) meta.locked = locked;
+      if (!meta) continue;
+      meta.locked = locked;
+      const baseName = meta.label.replace(/^🔒\s*/, "");
+      item.name = locked ? `🔒 ${baseName}` : baseName;
+      if (isShape(item)) {
+        item.style.strokeColor = locked ? "#ef4444" : meta.color;
+        item.style.fillColor = locked ? "#ef4444" : meta.color;
+        item.style.fillOpacity = locked ? 0.14 : 0.22;
+      }
     }
   });
+}
+
+function getDirectionArrow(dx: number, dy: number): string {
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  if (angle >= -22.5 && angle < 22.5) return "→";
+  if (angle >= 22.5 && angle < 67.5) return "↘";
+  if (angle >= 67.5 && angle < 112.5) return "↓";
+  if (angle >= 112.5 && angle < 157.5) return "↙";
+  if (angle >= -67.5 && angle < -22.5) return "↗";
+  if (angle >= -112.5 && angle < -67.5) return "↑";
+  if (angle >= -157.5 && angle < -112.5) return "↖";
+  return "←";
+}
+
+export async function inspectSelectedPortal(): Promise<PortalInfoContext | null> {
+  const [selection, allItems, dpi] = await Promise.all([
+    OBR.player.getSelection(),
+    OBR.scene.items.getItems(),
+    OBR.scene.grid.getDpi(),
+  ]);
+  if (!selection || selection.length !== 1) return null;
+
+  const portal = allItems.find(
+    (i) => i.id === selection[0] && getPortalMeta(i) !== null
+  );
+  if (!portal) return null;
+  const meta = getPortalMeta(portal);
+  if (!meta) return null;
+
+  const partner = meta.partnerId
+    ? allItems.find((i) => i.id === meta.partnerId) ?? null
+    : null;
+  const partnerMeta = partner ? getPortalMeta(partner) : null;
+
+  const pBounds = await OBR.scene.items.getItemBounds([portal.id]);
+  let distanceCells: number | null = null;
+  let directionArrow = "•";
+
+  if (partner) {
+    const destBounds = await OBR.scene.items.getItemBounds([partner.id]);
+    const dx = destBounds.center.x - pBounds.center.x;
+    const dy = destBounds.center.y - pBounds.center.y;
+    directionArrow = getDirectionArrow(dx, dy);
+    distanceCells = Math.round((Math.hypot(dx, dy) / dpi) * 10) / 10;
+  }
+
+  const charTokens = allItems.filter(
+    (i) =>
+      (i.layer === "CHARACTER" || i.layer === "MOUNT") &&
+      getPortalMeta(i) === null
+  );
+  const unitsOnPad: Item[] = [];
+  for (const unit of charTokens) {
+    const ub = await OBR.scene.items.getItemBounds([unit.id]);
+    if (
+      ub.center.x >= pBounds.min.x &&
+      ub.center.x <= pBounds.max.x &&
+      ub.center.y >= pBounds.min.y &&
+      ub.center.y <= pBounds.max.y
+    ) {
+      unitsOnPad.push(unit);
+    }
+  }
+
+  return {
+    portal,
+    meta,
+    partner,
+    partnerMeta,
+    distanceCells,
+    directionArrow,
+    unitsOnPad,
+  };
+}
+
+export async function focusCameraOnPortal(portalId: string): Promise<void> {
+  const [bounds, dpi] = await Promise.all([
+    OBR.scene.items.getItemBounds([portalId]),
+    OBR.scene.grid.getDpi(),
+  ]);
+  const pad = Math.max(dpi * 4, bounds.width * 1.2);
+  await OBR.viewport.animateToBounds({
+    min: { x: bounds.center.x - pad, y: bounds.center.y - pad },
+    max: { x: bounds.center.x + pad, y: bounds.center.y + pad },
+    center: bounds.center,
+    width: pad * 2,
+    height: pad * 2,
+  });
+}
+
+export async function teleportAllUnitsOnPortal(
+  info: PortalInfoContext
+): Promise<void> {
+  if (
+    isTeleporting ||
+    !info.partner ||
+    !info.partnerMeta ||
+    info.unitsOnPad.length === 0
+  ) {
+    return;
+  }
+
+  const role = await OBR.player.getRole();
+  const isLocked = info.meta.locked || info.partnerMeta.locked;
+  if (isLocked && role !== "GM") return;
+
+  isTeleporting = true;
+  try {
+    const [srcBounds, destBounds] = await Promise.all([
+      OBR.scene.items.getItemBounds([info.portal.id]),
+      OBR.scene.items.getItemBounds([info.partner.id]),
+    ]);
+    const dx = destBounds.center.x - srcBounds.center.x;
+    const dy = destBounds.center.y - srcBounds.center.y;
+
+    const toDelete: string[] = [];
+    const toAdd: Item[] = [];
+    const newIds: string[] = [];
+
+    for (const unit of info.unitsOnPad) {
+      const attachments = await OBR.scene.items.getItemAttachments([unit.id]);
+      const realAttachments = attachments.filter(
+        (att) => att.id !== unit.id && att.attachedTo === unit.id
+      );
+      const newUnitId = crypto.randomUUID();
+      newIds.push(newUnitId);
+      toDelete.push(unit.id);
+
+      toAdd.push({
+        ...unit,
+        id: newUnitId,
+        position: {
+          x: unit.position.x + dx,
+          y: unit.position.y + dy,
+        },
+      });
+
+      for (const att of realAttachments) {
+        toAdd.push({
+          ...att,
+          id: crypto.randomUUID(),
+          attachedTo: newUnitId,
+          position: {
+            x: att.position.x + dx,
+            y: att.position.y + dy,
+          },
+        });
+      }
+    }
+
+    await OBR.scene.items.deleteItems(toDelete);
+    await OBR.scene.items.addItems(toAdd);
+    if (newIds.length > 0) {
+      await OBR.player.select(newIds);
+    }
+
+    await clearDestinationPeek();
+    await focusCameraOnPortal(info.partner.id);
+  } finally {
+    isTeleporting = false;
+  }
 }
 
 export async function deletePortalPair(
