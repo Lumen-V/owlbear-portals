@@ -1,8 +1,8 @@
 {
   "name": "Runic Portals",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "manifest_version": 1,
-  "description": "Paired 1-to-1 teleporters with Dynamic Fog destination vision preview, auto-traps, charges, and key locks.",
+  "description": "Strict 1-to-1 portal pairs with Dynamic Fog vision peek, auto-trigger traps, charges, required key locks, Portal Info inspection, batch Teleport All, camera locate, and EN/RU UI.",
   "icon": "/icon.svg",
   "action": {
     "title": "Runic Portals",

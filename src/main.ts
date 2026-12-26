@@ -3,25 +3,30 @@ import OBR, { Theme } from "@owlbear-rodeo/sdk";
 import { getInitialLang, Lang, saveLang, TRANSLATIONS } from "./i18n";
 import {
   ActivePortalContext,
+  clearArrivalSuppression,
   clearDestinationPeek,
   deletePortalPair,
   detectActivePortalForPlayer,
   EXTENSION_ID,
   focusCameraOnPortal,
   getAllPortals,
+  getEffectiveCharges,
   getPortalMeta,
   inspectSelectedPortal,
-  isOnArrivalCooldown,
+  isSuppressedByArrival,
   peekCameraToDestination,
   PORTAL_META_KEY,
   PortalInfoContext,
   PortalMetadata,
+  pruneArrivalSuppression,
+  rechargePair,
   returnCameraToUnit,
   showDestinationPeek,
   spawnPortalPair,
   teleportAllUnitsOnPortal,
   teleportUnit,
   togglePairLock,
+  unitHasKey,
 } from "./portals";
 
 const appTitleEl = document.getElementById("app-title") as HTMLSpanElement;
@@ -39,6 +44,7 @@ const selectedUnitsCount = document.getElementById("selected-units-count") as HT
 const selectedLocationBadge = document.getElementById("selected-location-badge") as HTMLSpanElement;
 const selectedSealedMsg = document.getElementById("selected-sealed-msg") as HTMLDivElement;
 const teleportAllBtn = document.getElementById("teleport-all-btn") as HTMLButtonElement;
+const infoRechargeBtn = document.getElementById("info-recharge-btn") as HTMLButtonElement;
 const focusExitBtn = document.getElementById("focus-exit-btn") as HTMLButtonElement;
 const infoLockBtn = document.getElementById("info-lock-btn") as HTMLButtonElement;
 
@@ -77,9 +83,17 @@ let selectedInfo: PortalInfoContext | null = null;
 let lastPeekKey = "";
 let lastOpenedPortalId: string | null = null;
 let lastOpenedAt = 0;
+let lastSelectionKey = "";
+let refreshSeq = 0;
+let pairsSeq = 0;
 
 function t() {
   return TRANSLATIONS[currentLang];
+}
+
+function selectionKey(ids?: string[]): string {
+  if (!ids || ids.length === 0) return "";
+  return [...ids].sort().join(",");
 }
 
 function applyTheme(theme: Theme): void {
@@ -96,6 +110,7 @@ function applyLanguage(): void {
   selectedPortalTitle.textContent = tr.selectedPortalTitle;
   selectedPartnerLabel.textContent = tr.partnerLabel;
   selectedSealedMsg.textContent = tr.portalLockedMsg;
+  infoRechargeBtn.textContent = tr.rechargeBtn;
   focusExitBtn.textContent = tr.focusExitBtn;
   standingTitle.textContent = tr.standingOnTitle;
   notOnPortal.textContent = tr.notOnPortal;
@@ -121,7 +136,11 @@ function applyLanguage(): void {
   void refreshPairsList();
 }
 
-function renderBadges(container: HTMLElement, meta: PortalMetadata): void {
+function renderBadges(
+  container: HTMLElement,
+  meta: PortalMetadata,
+  effectiveCharges: number | null
+): void {
   const tr = t();
   container.innerHTML = "";
   if (meta.autoTrigger) {
@@ -130,10 +149,10 @@ function renderBadges(container: HTMLElement, meta: PortalMetadata): void {
     b.textContent = tr.autoTriggerBadge;
     container.appendChild(b);
   }
-  if (meta.charges !== undefined && meta.charges !== null) {
+  if (effectiveCharges !== null) {
     const b = document.createElement("span");
     b.className = "meta-badge";
-    b.textContent = tr.chargesRemaining(meta.charges);
+    b.textContent = tr.chargesRemaining(effectiveCharges);
     container.appendChild(b);
   }
   if (meta.requiredKey) {
@@ -154,11 +173,26 @@ function renderSelectedPortalInfo(): void {
   selectedPortalCard.classList.remove("hidden");
   const isLocked =
     selectedInfo.meta.locked || Boolean(selectedInfo.partnerMeta?.locked);
+  const effectiveCharges = getEffectiveCharges(
+    selectedInfo.meta,
+    selectedInfo.partnerMeta
+  );
+  const isDepleted = effectiveCharges === 0;
+  const hideDest = !isGm && isLocked;
 
   selectedPortalName.textContent = selectedInfo.meta.label;
-  renderBadges(selectedPortalBadges, selectedInfo.meta);
-  selectedPortalStatus.textContent = isLocked ? tr.statusLocked : tr.statusOpen;
-  selectedPortalStatus.className = `status-pill ${isLocked ? "locked" : "open"}`;
+  renderBadges(selectedPortalBadges, selectedInfo.meta, effectiveCharges);
+
+  if (isLocked) {
+    selectedPortalStatus.textContent = tr.statusLocked;
+    selectedPortalStatus.className = "status-pill locked";
+  } else if (isDepleted) {
+    selectedPortalStatus.textContent = tr.statusDepleted;
+    selectedPortalStatus.className = "status-pill locked";
+  } else {
+    selectedPortalStatus.textContent = tr.statusOpen;
+    selectedPortalStatus.className = "status-pill open";
+  }
 
   selectedPartnerValue.textContent = selectedInfo.partnerMeta
     ? selectedInfo.partnerMeta.label
@@ -166,22 +200,42 @@ function renderSelectedPortalInfo(): void {
 
   selectedUnitsCount.textContent = tr.unitsOnPad(selectedInfo.unitsOnPad.length);
   selectedLocationBadge.textContent =
-    selectedInfo.distanceCells !== null
+    !hideDest && selectedInfo.distanceCells !== null
       ? tr.locationLabel(selectedInfo.distanceCells, selectedInfo.directionArrow)
       : "—";
 
-  selectedSealedMsg.classList.toggle("hidden", !isLocked);
+  if (isLocked) {
+    selectedSealedMsg.textContent = tr.portalLockedMsg;
+    selectedSealedMsg.classList.remove("hidden");
+  } else if (isDepleted) {
+    selectedSealedMsg.textContent = tr.noChargesMsg;
+    selectedSealedMsg.classList.remove("hidden");
+  } else {
+    selectedSealedMsg.classList.add("hidden");
+  }
 
-  teleportAllBtn.textContent = tr.teleportAllBtn(selectedInfo.unitsOnPad.length);
+  const requiredKey =
+    selectedInfo.meta.requiredKey || selectedInfo.partnerMeta?.requiredKey;
+  const eligibleUnits = isGm
+    ? selectedInfo.rootUnitsOnPad
+    : selectedInfo.rootUnitsOnPad.filter((u) => unitHasKey(u, requiredKey));
+  const transferableCount =
+    !isGm && effectiveCharges !== null
+      ? Math.min(eligibleUnits.length, effectiveCharges)
+      : eligibleUnits.length;
+
+  teleportAllBtn.textContent = tr.teleportAllBtn(transferableCount);
   teleportAllBtn.disabled =
     !selectedInfo.partner ||
-    selectedInfo.unitsOnPad.length === 0 ||
-    (isLocked && !isGm);
+    transferableCount === 0 ||
+    (!isGm && (isLocked || isDepleted));
 
-  focusExitBtn.disabled = !selectedInfo.partner;
+  focusExitBtn.disabled = !selectedInfo.partner || hideDest;
 
   infoLockBtn.classList.toggle("hidden", !isGm);
-  infoLockBtn.textContent = selectedInfo.meta.locked ? tr.unlockBtn : tr.lockBtn;
+  infoLockBtn.textContent = isLocked ? tr.unlockBtn : tr.lockBtn;
+
+  infoRechargeBtn.classList.toggle("hidden", !(isGm && isDepleted));
 }
 
 function renderActiveContext(): void {
@@ -195,8 +249,13 @@ function renderActiveContext(): void {
   notOnPortal.classList.add("hidden");
   portalActiveBody.classList.remove("hidden");
 
+  const effectiveCharges = getEffectiveCharges(
+    activeCtx.sourceMeta,
+    activeCtx.destMeta
+  );
   portalRoute.textContent = `${activeCtx.sourceMeta.label} → ${activeCtx.destMeta.label}`;
-  renderBadges(activePortalBadges, activeCtx.sourceMeta);
+  renderBadges(activePortalBadges, activeCtx.sourceMeta, effectiveCharges);
+
   const tokenCellsStr =
     activeCtx.tokenVisionCells !== null
       ? `${activeCtx.tokenVisionCells} ${tr.cellsUnit}`
@@ -208,7 +267,8 @@ function renderActiveContext(): void {
   );
 
   const sealed = activeCtx.sourceMeta.locked || activeCtx.destMeta.locked;
-  const requiredKey = activeCtx.sourceMeta.requiredKey || activeCtx.destMeta.requiredKey;
+  const requiredKey =
+    activeCtx.sourceMeta.requiredKey || activeCtx.destMeta.requiredKey;
   if (sealed) {
     portalSealedMsg.textContent = tr.portalLockedMsg;
     portalSealedMsg.classList.remove("hidden");
@@ -222,21 +282,32 @@ function renderActiveContext(): void {
     portalSealedMsg.classList.add("hidden");
   }
 
-  const blocked = sealed || !activeCtx.hasCharges || !activeCtx.hasRequiredKey;
+  const blocked =
+    !isGm && (sealed || !activeCtx.hasCharges || !activeCtx.hasRequiredKey);
   teleportBtn.disabled = blocked;
-  peekBtn.disabled = sealed;
+  peekBtn.disabled = blocked;
 }
 
 async function refreshAll(fromSelectionChange = false): Promise<void> {
+  const seq = ++refreshSeq;
   if (!sceneReady) {
     activeCtx = null;
     selectedInfo = null;
+    lastPeekKey = "";
+    lastOpenedPortalId = null;
+    clearArrivalSuppression();
     renderSelectedPortalInfo();
     renderActiveContext();
+    pairsList.replaceChildren();
     return;
   }
 
-  selectedInfo = await inspectSelectedPortal();
+  await pruneArrivalSuppression();
+  if (seq !== refreshSeq) return;
+
+  const nextSelectedInfo = await inspectSelectedPortal();
+  if (seq !== refreshSeq) return;
+  selectedInfo = nextSelectedInfo;
   renderSelectedPortalInfo();
 
   if (fromSelectionChange && selectedInfo) {
@@ -253,8 +324,14 @@ async function refreshAll(fromSelectionChange = false): Promise<void> {
     lastOpenedPortalId = null;
   }
 
-  activeCtx = await detectActivePortalForPlayer();
+  const nextActiveCtx = await detectActivePortalForPlayer();
+  if (seq !== refreshSeq) return;
+  activeCtx = nextActiveCtx;
   renderActiveContext();
+
+  if (isGm) {
+    void refreshPairsList();
+  }
 
   if (activeCtx) {
     const canAutoFire =
@@ -263,7 +340,7 @@ async function refreshAll(fromSelectionChange = false): Promise<void> {
       !activeCtx.destMeta.locked &&
       activeCtx.hasCharges &&
       activeCtx.hasRequiredKey &&
-      !isOnArrivalCooldown(activeCtx.unit.id);
+      !isSuppressedByArrival(activeCtx.unit.id, activeCtx.sourcePortal.id);
 
     if (canAutoFire) {
       lastPeekKey = "";
@@ -271,9 +348,24 @@ async function refreshAll(fromSelectionChange = false): Promise<void> {
       return;
     }
 
-    const key = `${activeCtx.unit.id}:${activeCtx.sourcePortal.id}:${activeCtx.effectiveVisionCells}:${activeCtx.sourceMeta.locked}`;
-    if (key !== lastPeekKey) {
-      lastPeekKey = key;
+    const peekKey = [
+      activeCtx.unit.id,
+      activeCtx.sourcePortal.id,
+      activeCtx.destPortal.id,
+      activeCtx.effectiveVisionCells,
+      activeCtx.sourceMeta.locked,
+      activeCtx.destMeta.locked,
+      activeCtx.hasRequiredKey,
+      activeCtx.hasCharges,
+      isGm,
+      Math.round(activeCtx.destCenter.x),
+      Math.round(activeCtx.destCenter.y),
+      activeCtx.destMeta.label,
+      activeCtx.destMeta.color,
+    ].join("|");
+
+    if (peekKey !== lastPeekKey) {
+      lastPeekKey = peekKey;
       await showDestinationPeek(activeCtx);
     }
   } else if (lastPeekKey) {
@@ -283,15 +375,17 @@ async function refreshAll(fromSelectionChange = false): Promise<void> {
 }
 
 async function refreshPairsList(): Promise<void> {
+  const seq = ++pairsSeq;
   if (!sceneReady || !isGm) {
-    pairsList.innerHTML = "";
+    pairsList.replaceChildren();
     return;
   }
 
   const tr = t();
-  const portals = await getAllPortals();
-  pairsList.innerHTML = "";
+  const portals = await getAllPortals(true);
+  if (seq !== pairsSeq) return;
 
+  const frag = document.createDocumentFragment();
   const seen = new Set<string>();
   let count = 0;
 
@@ -301,11 +395,20 @@ async function refreshPairsList(): Promise<void> {
     if (!meta) continue;
     seen.add(p.id);
 
-    const partner = meta.partnerId
+    const rawPartner = meta.partnerId
       ? portals.find((x) => x.id === meta.partnerId)
       : undefined;
-    const partnerMeta = partner ? getPortalMeta(partner) : null;
+    const rawPartnerMeta = rawPartner ? getPortalMeta(rawPartner) : null;
+    const partner =
+      rawPartner && rawPartnerMeta && rawPartnerMeta.partnerId === p.id
+        ? rawPartner
+        : undefined;
+    const partnerMeta = partner ? rawPartnerMeta : null;
     if (partner) seen.add(partner.id);
+
+    const isLocked = meta.locked || Boolean(partnerMeta?.locked);
+    const effectiveCharges = getEffectiveCharges(meta, partnerMeta);
+    const isDepleted = effectiveCharges === 0;
 
     count++;
     const li = document.createElement("li");
@@ -313,17 +416,17 @@ async function refreshPairsList(): Promise<void> {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "pair-name";
-    const lockPrefix = meta.locked
+    const statusPrefix = isLocked
       ? `[${tr.statusLocked}] `
+      : isDepleted
+      ? `[${tr.statusDepleted}] `
       : meta.autoTrigger
       ? `[${tr.autoTriggerBadge}] `
       : "";
     const chargeTag =
-      meta.charges !== undefined && meta.charges !== null
-        ? ` [${meta.charges}]`
-        : "";
+      effectiveCharges !== null ? ` [${effectiveCharges}]` : "";
     nameSpan.textContent =
-      lockPrefix +
+      statusPrefix +
       (partnerMeta
         ? tr.pairLinkLabel(meta.label, partnerMeta.label)
         : `${meta.label} (—)`) +
@@ -332,12 +435,27 @@ async function refreshPairsList(): Promise<void> {
     const btns = document.createElement("div");
     btns.className = "pair-btns";
 
+    if (isDepleted) {
+      const rechargeBtn = document.createElement("button");
+      rechargeBtn.type = "button";
+      rechargeBtn.className = "mini-btn";
+      rechargeBtn.textContent = tr.rechargeBtn;
+      rechargeBtn.addEventListener("click", () => {
+        void rechargePair(p.id, partner?.id ?? null).catch((err) => {
+          console.error("Failed to recharge portal pair:", err);
+        });
+      });
+      btns.appendChild(rechargeBtn);
+    }
+
     const lockBtn = document.createElement("button");
     lockBtn.type = "button";
     lockBtn.className = "mini-btn";
-    lockBtn.textContent = meta.locked ? tr.unlockBtn : tr.lockBtn;
+    lockBtn.textContent = isLocked ? tr.unlockBtn : tr.lockBtn;
     lockBtn.addEventListener("click", () => {
-      void togglePairLock(p.id, partner?.id ?? null, !meta.locked);
+      void togglePairLock(p.id, partner?.id ?? null, !isLocked).catch((err) => {
+        console.error("Failed to toggle portal lock:", err);
+      });
     });
 
     const delBtn = document.createElement("button");
@@ -345,20 +463,24 @@ async function refreshPairsList(): Promise<void> {
     delBtn.className = "mini-btn danger";
     delBtn.textContent = tr.deletePairBtn;
     delBtn.addEventListener("click", () => {
-      void deletePortalPair(p.id, partner?.id ?? null);
+      void deletePortalPair(p.id, partner?.id ?? null).catch((err) => {
+        console.error("Failed to delete portal pair:", err);
+      });
     });
 
     btns.append(lockBtn, delBtn);
     li.append(nameSpan, btns);
-    pairsList.appendChild(li);
+    frag.appendChild(li);
   }
 
   if (count === 0) {
     const li = document.createElement("li");
     li.className = "muted-msg";
     li.textContent = tr.noPairs;
-    pairsList.appendChild(li);
+    frag.appendChild(li);
   }
+
+  pairsList.replaceChildren(frag);
 }
 
 async function registerContextMenus(): Promise<void> {
@@ -379,8 +501,9 @@ async function registerContextMenus(): Promise<void> {
         },
       },
     ],
-    async onClick() {
-      const ctx = await detectActivePortalForPlayer();
+    async onClick(context) {
+      const preferredId = context.items[0]?.id;
+      const ctx = await detectActivePortalForPlayer(preferredId);
       if (ctx) {
         await teleportUnit(ctx);
       } else {
@@ -398,7 +521,13 @@ async function registerContextMenus(): Promise<void> {
         filter: {
           min: 1,
           max: 1,
-          every: [{ key: ["metadata", PORTAL_META_KEY], operator: "!=", value: undefined }],
+          every: [
+            {
+              key: ["metadata", PORTAL_META_KEY],
+              operator: "!=",
+              value: undefined,
+            },
+          ],
         },
       },
     ],
@@ -421,17 +550,35 @@ function setupDomEvents(): void {
     if (selectedInfo) void teleportAllUnitsOnPortal(selectedInfo);
   });
 
+  infoRechargeBtn.addEventListener("click", () => {
+    if (!selectedInfo) return;
+    void rechargePair(
+      selectedInfo.portal.id,
+      selectedInfo.partner?.id ?? null
+    ).catch((err) => {
+      console.error("Failed to recharge portal pair:", err);
+    });
+  });
+
   focusExitBtn.addEventListener("click", () => {
-    if (selectedInfo?.partner) void focusCameraOnPortal(selectedInfo.partner.id);
+    if (!selectedInfo?.partner) return;
+    const isLocked =
+      selectedInfo.meta.locked || Boolean(selectedInfo.partnerMeta?.locked);
+    if (!isGm && isLocked) return;
+    void focusCameraOnPortal(selectedInfo.partner.id);
   });
 
   infoLockBtn.addEventListener("click", () => {
     if (!selectedInfo) return;
+    const isLocked =
+      selectedInfo.meta.locked || Boolean(selectedInfo.partnerMeta?.locked);
     void togglePairLock(
       selectedInfo.portal.id,
       selectedInfo.partner?.id ?? null,
-      !selectedInfo.meta.locked
-    );
+      !isLocked
+    ).catch((err) => {
+      console.error("Failed to toggle portal lock:", err);
+    });
   });
 
   teleportBtn.addEventListener("click", () => {
@@ -439,7 +586,7 @@ function setupDomEvents(): void {
   });
 
   peekBtn.addEventListener("click", () => {
-    if (activeCtx) void peekCameraToDestination(activeCtx);
+    if (activeCtx && !peekBtn.disabled) void peekCameraToDestination(activeCtx);
   });
 
   returnBtn.addEventListener("click", () => {
@@ -448,34 +595,56 @@ function setupDomEvents(): void {
 
   createPairBtn.addEventListener("click", () => {
     const sizeCells = Number(padSizeSelect.value) || 3;
-    const maxVisionCells = Math.max(1, Number(visionLimitInput.value) || 6);
-    const rawCharges = Math.max(0, Number(chargesInput.value) || 0);
-    const charges = rawCharges > 0 ? rawCharges : null;
+    const rawVision =
+      visionLimitInput.value.trim() === "" ? 6 : Number(visionLimitInput.value);
+    const maxVisionCells = Math.min(
+      50,
+      Math.max(1, Math.floor(Number.isFinite(rawVision) ? rawVision : 6))
+    );
+    const rawCharges =
+      chargesInput.value.trim() === "" ? 0 : Number(chargesInput.value);
+    const clampedCharges = Math.min(
+      99,
+      Math.max(0, Math.floor(Number.isFinite(rawCharges) ? rawCharges : 0))
+    );
+    const charges = clampedCharges > 0 ? clampedCharges : null;
+
+    visionLimitInput.value = String(maxVisionCells);
+    chargesInput.value = String(clampedCharges);
+
     void spawnPortalPair({
       baseName: portalNameInput.value,
+      defaultName: t().defaultPortalName,
       sizeCells,
       maxVisionCells,
       autoTrigger: autoTriggerInput.checked,
       charges,
       requiredKey: requiredKeyInput.value,
-    }).then(() => {
-      portalNameInput.value = "";
-      requiredKeyInput.value = "";
-      chargesInput.value = "0";
-      autoTriggerInput.checked = false;
-    });
+    })
+      .then(() => {
+        portalNameInput.value = "";
+        requiredKeyInput.value = "";
+        chargesInput.value = "0";
+        autoTriggerInput.checked = false;
+      })
+      .catch((err) => {
+        console.error("Failed to spawn portal pair:", err);
+      });
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (!activeCtx) return;
 
     const k = e.key.toLowerCase();
     if (k === "e" || k === "t" || k === "у" || k === "е") {
+      if (teleportBtn.disabled) return;
       e.preventDefault();
       void teleportUnit(activeCtx);
     } else if (k === "v" || k === "м") {
+      if (peekBtn.disabled) return;
       e.preventDefault();
       void peekCameraToDestination(activeCtx);
     } else if (k === "r" || k === "к") {
@@ -493,8 +662,12 @@ async function init(): Promise<void> {
     applyTheme(await OBR.theme.getTheme());
     OBR.theme.onChange(applyTheme);
 
-    const role = await OBR.player.getRole();
+    const [role, initialSelection] = await Promise.all([
+      OBR.player.getRole(),
+      OBR.player.getSelection(),
+    ]);
     isGm = role === "GM";
+    lastSelectionKey = selectionKey(initialSelection);
     gmSection.classList.toggle("hidden", !isGm);
 
     await registerContextMenus();
@@ -503,7 +676,6 @@ async function init(): Promise<void> {
       sceneReady = ready;
       sceneWarning.classList.toggle("hidden", ready);
       await refreshAll(false);
-      await refreshPairsList();
     };
 
     await onScene(await OBR.scene.isReady());
@@ -513,11 +685,23 @@ async function init(): Promise<void> {
 
     OBR.scene.items.onChange(() => {
       void refreshAll(false);
-      void refreshPairsList();
     });
 
-    OBR.player.onChange(() => {
-      void refreshAll(true);
+    OBR.player.onChange((player) => {
+      const nextIsGm = player.role === "GM";
+      const roleChanged = nextIsGm !== isGm;
+      if (roleChanged) {
+        isGm = nextIsGm;
+        gmSection.classList.toggle("hidden", !isGm);
+      }
+
+      const nextSelectionKey = selectionKey(player.selection);
+      const selectionChanged = nextSelectionKey !== lastSelectionKey;
+      lastSelectionKey = nextSelectionKey;
+
+      if (selectionChanged || roleChanged) {
+        void refreshAll(selectionChanged);
+      }
     });
   });
 }

@@ -26,6 +26,7 @@ export interface Translations {
   statusLabel: string;
   statusOpen: string;
   statusLocked: string;
+  statusDepleted: string;
   partnerLabel: string;
   partnerMissing: string;
   locationLabel: (distCells: number, dir: string) => string;
@@ -33,6 +34,7 @@ export interface Translations {
   focusExitBtn: string;
   gmSectionTitle: string;
   createPairBtn: string;
+  defaultPortalName: string;
   portalNamePlaceholder: string;
   padSizeLabel: string;
   visionLimitLabel: string;
@@ -42,6 +44,7 @@ export interface Translations {
   pairLinkLabel: (a: string, b: string) => string;
   lockBtn: string;
   unlockBtn: string;
+  rechargeBtn: string;
   deletePairBtn: string;
   contextTeleport: string;
   contextPortalInfo: string;
@@ -72,6 +75,7 @@ const RU: Translations = {
   statusLabel: "Статус:",
   statusOpen: "Открыт",
   statusLocked: "Заблокирован",
+  statusDepleted: "Разряжен",
   partnerLabel: "Второй портал:",
   partnerMissing: "Не связан",
   locationLabel: (dist, dir) => `${dir} ${dist} кл.`,
@@ -79,6 +83,7 @@ const RU: Translations = {
   focusExitBtn: "Показать второй портал",
   gmSectionTitle: "Мастерская порталов (1-к-1)",
   createPairBtn: "Создать пару порталов (A ↔ B)",
+  defaultPortalName: "Портал",
   portalNamePlaceholder: "Название (напр. Склеп)",
   padSizeLabel: "Размер плиты:",
   visionLimitLabel: "Лимит зрения:",
@@ -88,6 +93,7 @@ const RU: Translations = {
   pairLinkLabel: (a, b) => `${a} ↔ ${b}`,
   lockBtn: "Заблокировать",
   unlockBtn: "Разблокировать",
+  rechargeBtn: "Зарядить",
   deletePairBtn: "Удалить",
   contextTeleport: "Войти в портал",
   contextPortalInfo: "Инфо о портале",
@@ -118,6 +124,7 @@ const EN: Translations = {
   statusLabel: "Status:",
   statusOpen: "Open",
   statusLocked: "Locked",
+  statusDepleted: "Depleted",
   partnerLabel: "Linked portal:",
   partnerMissing: "Unlinked",
   locationLabel: (dist, dir) => `${dir} ${dist} cells`,
@@ -125,6 +132,7 @@ const EN: Translations = {
   focusExitBtn: "Locate Second Portal",
   gmSectionTitle: "Portal Forge (Strict 1-to-1)",
   createPairBtn: "Spawn Portal Pair (A ↔ B)",
+  defaultPortalName: "Portal",
   portalNamePlaceholder: "Name (e.g. Crypt)",
   padSizeLabel: "Pad size:",
   visionLimitLabel: "Vision cap:",
@@ -134,6 +142,7 @@ const EN: Translations = {
   pairLinkLabel: (a, b) => `${a} ↔ ${b}`,
   lockBtn: "Lock",
   unlockBtn: "Unlock",
+  rechargeBtn: "Recharge",
   deletePairBtn: "Delete",
   contextTeleport: "Enter Portal",
   contextPortalInfo: "Portal Info",

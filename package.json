@@ -1,9 +1,9 @@
 {
   "name": "owlbear-portals",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "Paired 1-to-1 teleporter pads with Dynamic Fog destination vision preview for Owlbear Rodeo",
+  "description": "Strict 1-to-1 portal pairs with Dynamic Fog vision peek, auto-trigger traps, charges, required key locks, Portal Info inspection, batch Teleport All, camera locate, and EN/RU UI for Owlbear Rodeo",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
